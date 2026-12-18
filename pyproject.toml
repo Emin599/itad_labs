@@ -31,3 +31,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Keep SQL statements and S3 object paths readable inside notebook cells.
+"notebooks/*.ipynb" = ["E501"]
