@@ -1,52 +1,56 @@
-# ITAD Labs
+# Inside Airbnb · Albany, New York
 
-Сквозной учебный data-проект курса «Информационные технологии анализа данных».
+Как различаются количество объявлений, медианная цена и доступность краткосрочного жилья между районами Albany и типами размещения?
 
-## Контур данных
+[Постановка задачи](docs/project_brief.md) · [DAG загрузки](airflow/dags/ingest_raw.py) · [Проверка DuckDB](scripts/read_raw.py)
 
-```text
-Источник → raw в SeaweedFS → staging → mart → анализ и отчёт.
-```
+[Итоговый отчёт](docs/final_report.md) · [Проверка качества](docs/data_quality_report.md) · [Витрина](docs/mart.md) · [Метрики](docs/metrics.md) · [Происхождение данных](docs/lineage.md) · [Графики](docs/visual_analysis.md)
 
-SeaweedFS хранит файлы. Airflow ожидает и скачивает HTTP-источник. PostgreSQL используется только как база метаданных
-Airflow. DuckDB читает и записывает Parquet-объекты в SeaweedFS, а dbt задаёт SQL-модели. dbt запускается через `uv`, а не
-как отдельный Docker-сервис.
+## ЛР2. Загрузка снимка от 16 июня 2026 года
 
-SeaweedFS работает в одном контейнере в режиме `weed mini`. При запуске entrypoint готовит права тома и
-переключается на пользователя `seaweed`, а `S3_BUCKET=raw,staging,mart` обеспечивает создание недостающих бакетов.
-Существующие объекты сохраняются. Healthcheck проверяет подписанным S3-запросом доступность каждого бакета.
-Размер внутренних томов SeaweedFS задан равным 256 МиБ, чтобы на небольшом локальном диске хватало томов для
-служебных данных и всех трёх бакетов. Это не ограничение общего размера бакета.
+Понадобятся Docker Compose и uv. Команды запускаются из корня проекта в PowerShell. При первом запуске подготовьте локальные настройки. Если файл уже есть, сохраните свои ключи и проверьте хост источника.
 
-После успешной проверки airflow scheduler применяет миграции метабазы и создаёт администратора из `.env`, затем начинает
-работу. Airflow webserver запускается после успешной проверки heartbeat scheduler. Отдельные init-сервисы не нужны.
-
-Используются стандартные порты SeaweedFS: S3 API доступен на `http://localhost:8333`, а файловый интерфейс — по адресу
-`http://localhost:8888/buckets/`; в нём видны бакеты и их объекты. На хосте используются `S3_ENDPOINT`,
-`S3_ACCESS_KEY` и `S3_SECRET_KEY` из `.env`, а Airflow получает подключение `s3_conn` с адресом
-`http://seaweedfs:8333` внутри сети Compose.
-
-## Команды
-
-Команды ниже работают одинаково в PowerShell, macOS и Linux. Для `dbt` предварительно скопируйте
-`dbt/profiles.yml.example` в `dbt/profiles.yml`.
-
-```bash
-uv run ruff check .
-
+```powershell
+Copy-Item .env.example .env
+uv sync --locked
 docker compose up --build -d
-uv run --env-file .env dbt debug --project-dir dbt --profiles-dir dbt
-uv run --env-file .env dbt build --project-dir dbt --profiles-dir dbt
-uv run --env-file .env python scripts/read_raw.py --path "s3://raw/green_tripdata/ingested_on=2026-01-01/green_tripdata_2025-01.parquet"
-docker compose down
+docker compose ps
+docker compose exec airflow-scheduler airflow dags unpause ingest_raw
+docker compose exec airflow-scheduler airflow dags trigger -e 2026-12-17T00:00:00+00:00 ingest_raw
 ```
 
-## Структура
+Дождитесь успешного выполнения в [Airflow](http://localhost:8082). Используйте локальную учётную запись из .env. Порт 8082 оставляет 8081 свободным для dbt. Сенсор HEAD опрашивает издателя раз в минуту до 10 минут. Обе задачи получают файлы по HTTP и пишут исходные байты через S3Hook. Дата раздела задаётся логической датой Airflow, а не датой публикации. [Содержимое raw](http://localhost:8888/buckets/raw/inside-airbnb-albany/ingested_on=2026-12-17/).
 
-- `config/` — будущие правила качества.
-- `data/source/` — неизменяемые Git-снимки для ручного fallback.
-- `airflow/dags/` — DAG'и оркестрации.
-- `src/` — код ingestion, проверки и анализа.
-- `scripts/` — кроссплатформенные точки входа для локальных проверок.
-- `dbt/` — dbt-модели, материализуемые во внешние Parquet-файлы SeaweedFS.
-- `infra/` — место для инфраструктурных материалов следующих лабораторных работ.
+```powershell
+uv run --env-file .env python scripts/read_raw.py --date 2026-12-17
+docker compose exec airflow-scheduler airflow tasks clear -y -s 2026-12-17 -e 2026-12-17 ingest_raw
+```
+
+Для проверки совпадения содержимого запустите `uv run --env-file .env python scripts/verify_source.py --http` до и после повтора. Сравните время изменения и SHA-256. Без аргумента `--http` команда проверяет только Git и S3. [Происхождение файлов](data/source/README.md).
+
+При повторе существующие ключи пропускаются. Сверьте размеры, время изменения и результаты чтения после завершения. DuckDB показывает 490 объявлений и 16 строк справочника, включая пустую. Резервные снимки лежат в [data/source](data/source). Если издатель недоступен, вручную задайте оба URL в DAG как `https://raw.githubusercontent.com/Emin599/itad_labs/<SHA>/data/source/<имя файла>`, замените host HTTP-подключения в .env на `https://raw.githubusercontent.com` и пересоздайте сервисы `docker compose up -d --force-recreate airflow-webserver airflow-scheduler`. Автоматической подмены нет.
+
+![Успешное выполнение ingest_raw](reports/screenshots/ingest_raw.png)
+![Два объекта в разделе raw](reports/screenshots/raw.png)
+
+
+## ЛР3–7. Расчёты и визуализации
+
+После загрузки raw выполните [три ноутбука по порядку](notebooks/README.md). В репозитории сохранены выполненные ячейки и [четыре графика](reports/figures).
+
+## ЛР8. Автоматическая обработка
+
+Включите DAG и запустите его за ту же логическую дату. На чистом стенде можно начать с этого шага сразу после отправки команды запуска ingest_raw. Сенсоры подождут появления обоих файлов до десяти минут.
+
+```powershell
+docker compose exec airflow-scheduler airflow dags unpause build_albany
+docker compose exec airflow-scheduler airflow dags trigger -e 2026-12-17T00:00:00+00:00 build_albany
+```
+
+Для повтора существующего запуска используйте `docker compose exec airflow-scheduler airflow tasks clear -y -s 2026-12-17 -e 2026-12-17 build_albany`. [Команды dbt и просмотр графа](dbt/README.md).
+
+## Сверка
+
+После выполнения ноутбуков и успешной сборки запустите `uv run --env-file .env python scripts/verify_results.py --date 2026-12-17`. Ожидается семь строк OK и три результата независимого пересчёта по CSV (1, 4 и 32 группы). Скрипт проверяет содержимое, включая повторяющиеся строки, в обоих направлениях. Для итогов пересчитывает показатели из витрины ноутбука.
+
+Остановка с сохранением томов — `docker compose down`.
