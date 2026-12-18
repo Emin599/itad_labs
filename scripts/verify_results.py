@@ -2,6 +2,8 @@
 
 import argparse
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from statistics import median
 
 from read_raw import connect
 
@@ -34,7 +36,8 @@ for layer, name in [("staging", "staging"), ("staging", "quarantine"), ("mart", 
 db.execute(f"create temp table offers as select * from {parquet('mart','offers')}")
 # В ноутбуке offer_count равен единице. Здесь независимо считаем строки.
 measures = """count(*) as n, count(price_usd) as priced,
-              median(price_usd) as median_usd, median(available_days) as median_days"""
+              round(median(price_usd::decimal(14,3)), 2) as median_usd,
+              median(available_days) as median_days"""
 compare("mart", "totals", f"select {measures} from offers")
 compare(
     "mart",
@@ -51,3 +54,33 @@ compare(
     """select listing_id, room_type, price_usd, available_days
                             from offers where price_usd is not null""",
 )
+
+
+# Независимый расчёт по исходному CSV. Не используем выражения медианы DuckDB.
+source = f"s3://raw/inside-airbnb-albany/ingested_on={day}/listings.csv.gz"
+rows = db.execute(f"""
+    select neighbourhood_cleansed, room_type, price, availability_365
+    from read_csv_auto('{source}', all_varchar=true, hive_partitioning=false)
+""").fetchall()
+for model, indices in [("totals", ()), ("by_type", (1,)), ("by_ward", (0, 1))]:
+    groups = {}
+    for item in rows:
+        key = tuple(item[i].strip() for i in indices)
+        groups.setdefault(key, []).append(item)
+    result = db.execute(f"select * from {parquet('mart', model, True)}").fetchall()
+    if len(groups) != len(result):
+        raise ValueError(f"{model}: число групп не совпадает с исходным снимком")
+    for record in result:
+        key = record[: len(indices)]
+        values = groups.pop(key)
+        prices = [Decimal(r[2].replace("$", "").replace(",", "")) for r in values if r[2]]
+        expected_price = (
+            median(prices).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if prices else None
+        )
+        days = median([int(r[3]) for r in values])
+        expected = (len(values), len(prices), expected_price, days)
+        if record[len(indices) : len(indices) + 4] != expected:
+            raise ValueError(f"{model} {key}: {record} вместо {expected}")
+        if model == "by_type" and abs(record[-1] - 100 * len(values) / len(rows)) > 1e-8:
+            raise ValueError(f"Доля {key} отличается от расчёта по CSV")
+    print(model, "проверено по CSV:", len(result))
