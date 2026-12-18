@@ -24,7 +24,15 @@ uv run --env-file .env python scripts/read_raw.py --date 2026-12-17
 docker compose exec airflow-scheduler airflow tasks clear -y -s 2026-12-17 -e 2026-12-17 ingest_raw
 ```
 
+Для проверки совпадения содержимого запустите `uv run --env-file .env python scripts/verify_source.py --http` до и после повтора. Сравните время изменения и SHA-256. Без аргумента `--http` команда проверяет только Git и S3. [Происхождение файлов](data/source/README.md).
+
 При повторе существующие ключи пропускаются. Сверьте размеры, время изменения и результаты чтения после завершения. DuckDB показывает 490 объявлений и 16 строк справочника, включая пустую. Резервные снимки лежат в [data/source](data/source). Если издатель недоступен, вручную задайте оба URL в DAG как `https://raw.githubusercontent.com/Emin599/itad_labs/<SHA>/data/source/<имя файла>`, замените host HTTP-подключения в .env на `https://raw.githubusercontent.com` и пересоздайте сервисы `docker compose up -d --force-recreate airflow-webserver airflow-scheduler`. Автоматической подмены нет.
 
 ![Успешное выполнение ingest_raw](reports/screenshots/ingest_raw.png)
 ![Два объекта в разделе raw](reports/screenshots/raw.png)
+
+## Анализ после загрузки raw
+
+После выполнения uv sync --locked выберите ядро из .venv и запустите по порядку [profile_quality](notebooks/profile_quality.ipynb), [build_mart](notebooks/build_mart.ipynb), [calculate_metrics](notebooks/calculate_metrics.ipynb).
+
+[ЛР3](docs/data_quality_report.md) · [ЛР4](docs/mart.md) · [ЛР5](docs/metrics.md) · [ЛР6](docs/lineage.md)
