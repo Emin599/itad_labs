@@ -1,27 +1,15 @@
-# dbt и DuckDB
+# Автоматическая сборка Albany
 
-dbt - CLI-инструмент проекта, а не постоянно работающий Docker-сервис. Он использует DuckDB только во время
-выполнения SQL и сохраняет результат моделей как внешние Parquet-файлы в SeaweedFS:
+Профиль DuckDB использует память процесса. Для работы на хосте скопируйте profiles.yml.example в profiles.yml и загрузите переменные окружения из .env. В Airflow профиль копируется в рабочий каталог каждой сборки, настройки берутся из Compose. Оба режима обращаются к одному SeaweedFS.
 
-```text
-raw в SeaweedFS → DuckDB + dbt → staging в SeaweedFS → DuckDB + dbt → mart в SeaweedFS.
-```
+Полная сборка из корня проекта после загрузки raw за 17.12.2026:
 
-В ЛР № 2 dbt не запускает модели и не создаёт staging или mart. Начиная со следующих работ, внешний формат и место
-материализации задаются общими настройками dbt-проекта:
-
-- `models/staging/*` → `s3://staging/<model>.parquet`.
-- `models/marts/*` → `s3://mart/<model>.parquet`.
-
-SeaweedFS в режиме `weed mini` создаёт бакеты `raw`, `staging` и `mart` при старте инфраструктуры. dbt записывает объекты
-в существующий бакет, но не создаёт его сам.
-
-Когда начнётся работа с dbt, скопируйте `profiles.yml.example` в `profiles.yml` и выполните:
-
-```bash
-uv run --env-file .env dbt debug --project-dir dbt --profiles-dir dbt
+```powershell
 uv run --env-file .env dbt build --project-dir dbt --profiles-dir dbt
+uv run --env-file .env dbt docs generate --project-dir dbt --profiles-dir dbt
+uv run --env-file .env dbt docs serve --project-dir dbt --profiles-dir dbt --port 8081 --no-browser
 ```
 
-На хосте SeaweedFS доступен как `localhost:8333`. В будущих DAG'ах dbt будет запускаться внутри контейнера Airflow,
-поэтому Compose передаёт ему `S3_ENDPOINT=seaweedfs:8333` и монтирует каталог `dbt/`.
+[Документация](http://localhost:8081) открывается после последней команды. Нажмите круглую кнопку в правом нижнем углу для перехода к графу. В DAG переменная source_ingested_on берётся из ds. Для ручной сборки другого раздела укажите `--vars 'source_ingested_on: "2026-12-18"'` в build и docs generate, подставив дату существующего раздела.
+
+[Модели и пути](models/README.md) · [Результаты](../docs/final_report.md)

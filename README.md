@@ -4,6 +4,8 @@
 
 [Постановка задачи](docs/project_brief.md) · [DAG загрузки](airflow/dags/ingest_raw.py) · [Проверка DuckDB](scripts/read_raw.py)
 
+[Итоговый отчёт](docs/final_report.md) · [Проверка качества](docs/data_quality_report.md) · [Витрина](docs/mart.md) · [Метрики](docs/metrics.md) · [Происхождение данных](docs/lineage.md) · [Графики](docs/visual_analysis.md)
+
 ## ЛР2. Загрузка снимка от 16 июня 2026 года
 
 Понадобятся Docker Compose и uv. Команды запускаются из корня проекта в PowerShell. При первом запуске подготовьте локальные настройки. Если файл уже есть, сохраните свои ключи и проверьте хост источника.
@@ -28,3 +30,25 @@ docker compose exec airflow-scheduler airflow tasks clear -y -s 2026-12-17 -e 20
 
 ![Успешное выполнение ingest_raw](reports/screenshots/ingest_raw.png)
 ![Два объекта в разделе raw](reports/screenshots/raw.png)
+
+
+## ЛР3–7. Расчёты и визуализации
+
+После загрузки raw выполните [три ноутбука по порядку](notebooks/README.md). В репозитории сохранены выполненные ячейки и [четыре графика](reports/figures).
+
+## ЛР8. Автоматическая обработка
+
+Включите DAG и запустите его за ту же логическую дату. На чистом стенде можно начать с этого шага сразу после отправки команды запуска ingest_raw. Сенсоры подождут появления обоих файлов до десяти минут.
+
+```powershell
+docker compose exec airflow-scheduler airflow dags unpause build_albany
+docker compose exec airflow-scheduler airflow dags trigger -e 2026-12-17T00:00:00+00:00 build_albany
+```
+
+Для повтора существующего запуска используйте `docker compose exec airflow-scheduler airflow tasks clear -y -s 2026-12-17 -e 2026-12-17 build_albany`. [Команды dbt и просмотр графа](dbt/README.md).
+
+## Сверка
+
+После выполнения ноутбуков и успешной сборки запустите `uv run --env-file .env python scripts/verify_results.py --date 2026-12-17`. Ожидается семь строк OK. Скрипт проверяет содержимое, включая повторяющиеся строки, в обоих направлениях. Для итогов пересчитывает показатели из витрины ноутбука.
+
+Остановка с сохранением томов — `docker compose down`.
