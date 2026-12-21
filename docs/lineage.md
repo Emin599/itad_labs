@@ -10,6 +10,32 @@
 
 Для жилья целиком медиана цены за ночь в Albany составляет **166 USD**. В снимке 16.06.2026 к этому типу относятся 345 объявлений, цену указали в 322 из них.
 
+### Проверка медианы по двум центральным ценам
+
+В ячейке In [5] [ноутбука ЛР5](../notebooks/calculate_metrics.ipynb#Тип-размещения) для `Entire home/apt` указаны 345 объявлений, 322 известные цены и медиана 166,00 USD. Отсортируем 322 цены по возрастанию. При одинаковых ценах упорядочим объявления по идентификатору, чтобы повторный запрос показал те же строки.
+
+| Позиция | listing_id | Район | Цена за ночь, USD |
+|---:|---|---|---:|
+| 161 | `45074220` | SECOND WARD | 166,00 |
+| 162 | `1649283129233038869` | SIXTH WARD | 166,00 |
+
+Медиана равна (166,00 + 166,00) / 2 = **166,00 USD**. Обе позиции совпали при независимой сортировке резервного CSV и при запросе к витрине в SeaweedFS.
+
+Для повторной проверки выполните запрос после загрузки витрины в таблицу `offers` в ноутбуке ЛР5.
+
+```sql
+WITH ranked AS (
+    SELECT ROW_NUMBER() OVER (ORDER BY price_usd, listing_id) AS position,
+           listing_id, ward, price_usd
+    FROM offers
+    WHERE room_type = 'Entire home/apt' AND price_usd IS NOT NULL
+)
+SELECT position, listing_id, ward, price_usd
+FROM ranked
+WHERE position IN (161, 162)
+ORDER BY position;
+```
+
 ### Исходные данные
 
 Airflow получает [объявления](https://data.insideairbnb.com/united-states/ny/albany/2026-06-16/data/listings.csv.gz) и [районы](https://data.insideairbnb.com/united-states/ny/albany/2026-06-16/visualisations/neighbourhoods.csv) по HTTPS. S3Hook сохраняет исходные байты в раздел логической даты загрузки.
