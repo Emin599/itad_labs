@@ -47,23 +47,28 @@ Airflow получает [объявления](https://data.insideairbnb.com/un
 
 ```mermaid
 flowchart TD
- A[Inside Airbnb] -->|HTTP и S3Hook| B[raw / listings.csv.gz]
- A -->|HTTP и S3Hook| C[raw / neighbourhoods.csv]
- C -->|Удаление пустой строки| D[Справочник 15 районов]
- B -->|Нормализация и шесть проверок| E{Критические нарушения}
- D -->|Сверка района| E
- E -->|Есть нарушения| F[staging / quarantine.parquet]
- E -->|Нет нарушений, отметка пропусков цены| G[staging / staging.parquet]
- G -->|LEFT JOIN и счётчик| H[mart / offers.parquet]
- D -->|Соединение по ward| H
- H -->|Чтение без фильтра| I[DuckDB temp offers]
- I -->|Агрегация по городу| J[temp totals]
- I -->|Тип и оконная доля| K[temp by_type]
- I -->|Район и тип| L[temp by_ward]
- I -->|Только известные цены| M[temp points]
+    source["Inside Airbnb"] -->|HTTP → S3| raw["raw / listings.csv.gz · 490 объявлений"]
+    source -->|HTTP → S3| lookup["raw / neighbourhoods.csv · 16 строк"]
+    lookup -->|Удаляем пустую строку| wards["Справочник · 15 районов"]
+    raw -->|Приводим типы и проверяем поля| quality{"Есть критические нарушения?"}
+    wards -->|Проверяем район по ward| quality
+    quality -->|Да| quarantine["staging / quarantine.parquet · 0 строк"]
+    quality -->|Нет| staging["staging / staging.parquet · 490 строк"]
+    staging -->|LEFT JOIN по ward, offer_count = 1| mart["mart / offers.parquet · 490 строк"]
+    wards -->|Ключ справочника ward| mart
+    mart -->|Читаем Parquet| offers["Временная таблица offers"]
+    offers -->|Общий итог| totals["totals · 1 строка"]
+    offers -->|По типу жилья| by_type["by_type · 4 строки"]
+    offers -->|По району и типу| by_ward["by_ward · 32 строки"]
+    offers -->|Объявления с известной ценой| points["points · 458 строк"]
 ```
 
-[Загрузка](../airflow/dags/ingest_raw.py) → [профиль](../notebooks/profile_quality.ipynb) → [сборка](../notebooks/build_mart.ipynb) → [метрики](../notebooks/calculate_metrics.ipynb). Временные таблицы нижней части схемы создаются в последнем ноутбуке. Уникальность ключа справочника проверяется до соединения. Ни одно объявление не потерялось и не размножилось, из 490 строк в карантин ушло 0.
+| Этап | Где смотреть | Что проверено |
+|---|---|---|
+| Загрузка | [DAG ingest_raw](../airflow/dags/ingest_raw.py) и [проверка raw](../scripts/read_raw.py) | Из raw читаются 490 объявлений и 16 строк справочника. |
+| Подготовка | [ЛР3, «Разделение записей»](../notebooks/profile_quality.ipynb#Разделение-записей) | После проверок 490 объявлений остались в staging, карантин пуст. У 32 объявлений установлен флаг `missing_price`. |
+| Сборка витрины | [ЛР4, «Сборка»](../notebooks/build_mart.ipynb#Сборка) и [проверки витрины](../notebooks/build_mart.ipynb#Проверки-сохранённой-витрины) | У справочника 15 уникальных ключей. После соединения по `ward` сохранились все 490 объявлений, у каждого найден район. |
+| Метрики | [ЛР5, «Контроль итогов»](../notebooks/calculate_metrics.ipynb#Контроль-итогов) | Временные таблицы DuckDB создаются в ноутбуке. В обеих группировках в сумме 490 объявлений и 458 известных цен. |
 
 ## Маршрут данных для выбранного значения
 
@@ -80,6 +85,8 @@ flowchart TD
 | room_type | VARCHAR, категория | room_type → проверка категории → перенос | Группировка по типу |
 | price_usd | DECIMAL(12,2), USD за ночь | price → удаление $ и запятых, приведение типа → перенос | Значение для медианы |
 | missing_price | BOOLEAN, признак | price → проверка NULL → перенос | Отбор индивидуальных цен в points |
+| available_days | INTEGER, дни (0–365) | availability_365 → проверка целого числа и диапазона → перенос | Медиана доступности в ЛР5 |
+| offer_count | INTEGER, объявление | Из staging берём одну строку на объявление. В offers задаём 1 для каждой строки | Сумма даёт число объявлений и используется для расчёта доли |
 
 [Все поля](mart.md) · [Определения метрик](metrics.md) · [Проверки качества](data_quality_report.md)
 
