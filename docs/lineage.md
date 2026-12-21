@@ -85,4 +85,39 @@ flowchart TD
 
 ## Влияние исключения объявлений без цены
 
-Если заменить flag на quarantine для missing_price, в staging и offers останется 458 записей, в карантин уйдут 32. В by_type число предложений жилья целиком уменьшится с 345 до 322, доля изменится с 345/490 до 322/458. В by_ward уменьшатся группы с пропусками, доступность придётся пересчитать. Состав points и медиана 166 USD сохранятся, потому что NULL уже исключены из медианы. Поэтому для исходного вопроса оставляем флаг.
+Что изменится, если отправлять объявления без цены в карантин? В ЛР3 это затронет правило `missing_price`. Из `staging` и витрины `offers` уйдут 32 объявления, и столько же добавится в карантин. В `totals`, `by_type` и `by_ward` изменятся итоги для групп, где есть такие записи.
+
+| Показатель | До | После |
+|---|---:|---:|
+| Объявлений в Albany | 490 | 458 |
+| Объявлений с жильём целиком | 345 | 322 |
+| Доля жилья целиком | 70,41% (345 из 490) | 70,31% (322 из 458) |
+| Медиана доступности по городу, дней | 284,5 | 298 |
+| Медиана доступности жилья целиком, дней | 305 | 310 |
+| Медиана цены жилья целиком, USD за ночь | 166,00 | 166,00 |
+
+Из 32 объявлений без цены 23 относятся к жилью целиком. Из-за фильтра состав предложений меняется, поэтому медиана доступности растёт. Состав `points` и медиана цены остаются прежними: в расчёт цены уже входят только известные значения. Для анализа количества и доступности оставляем объявления без цены в витрине с флагом.
+
+Запрос для проверки выполняется в ноутбуке ЛР5 после создания таблицы `offers`.
+
+```sql
+WITH scenarios AS (
+    SELECT 'До' AS scenario, room_type, price_usd, available_days
+    FROM offers
+    UNION ALL
+    SELECT 'После', room_type, price_usd, available_days
+    FROM offers
+    WHERE price_usd IS NOT NULL
+)
+SELECT scenario,
+       COUNT(*) AS listings,
+       COUNT(*) FILTER (WHERE room_type = 'Entire home/apt') AS entire_homes,
+       ROUND(100.0 * entire_homes / listings, 2) AS share_pct,
+       MEDIAN(available_days) AS city_days,
+       MEDIAN(available_days) FILTER (WHERE room_type = 'Entire home/apt') AS home_days,
+       ROUND(MEDIAN(price_usd::DECIMAL(14,3))
+             FILTER (WHERE room_type = 'Entire home/apt'), 2) AS home_price
+FROM scenarios
+GROUP BY scenario
+ORDER BY scenario;
+```
