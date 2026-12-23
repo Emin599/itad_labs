@@ -84,3 +84,16 @@ for model, indices in [("totals", ()), ("by_type", (1,)), ("by_ward", (0, 1))]:
         if model == "by_type" and abs(record[-1] - 100 * len(values) / len(rows)) > 1e-8:
             raise ValueError(f"Доля {key} отличается от расчёта по CSV")
     print(model, "проверено по CSV:", len(result))
+
+districts = db.execute(f"""
+    select least(h.priced, r.priced) as known_prices,
+           h.median_usd - r.median_usd as gap
+    from {parquet('mart', 'by_ward', True)} h
+    join {parquet('mart', 'by_ward', True)} r using (ward)
+    where h.room_type = 'Entire home/apt' and r.room_type = 'Private room'
+""").fetchall()
+
+for minimum in [5, 10, 15]:
+    gaps = [gap for count, gap in districts if count >= minimum]
+    higher = sum(gap > 0 for gap in gaps)
+    print(f"От {minimum} цен каждого типа: жильё целиком дороже в {higher} из {len(gaps)} районов")
