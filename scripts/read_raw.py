@@ -9,6 +9,7 @@ import duckdb
 
 def connect():
     db = duckdb.connect()
+    db.execute("INSTALL httpfs")
     db.execute("LOAD httpfs")
     db.execute("SET s3_url_style='path'; SET s3_use_ssl=false")
     for option in ("endpoint", "access_key_id", "secret_access_key"):
