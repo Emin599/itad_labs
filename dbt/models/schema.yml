@@ -1,0 +1,32 @@
+version: 2
+models:
+  - name: wards
+    description: Непустые названия районов
+    columns:
+      - name: ward
+        data_tests: [unique, not_null]
+  - name: normalized
+    description: Типизированные поля, исходные значения и частота ключа
+  - name: classified
+    description: Коды и причины всех критических нарушений
+  - name: staging
+    description: Объявления после проверок с флагом пропуска цены
+  - name: quarantine
+    description: Исходные строки, исключённые по критическим правилам
+  - name: offers
+    description: Одно объявление на дату снимка с подтверждённым районом
+    columns:
+      - name: listing_id
+        data_tests: [unique, not_null]
+      - name: ward
+        data_tests: [not_null]
+      - name: price_usd
+        description: Цена ночи в долларах США, NULL при отсутствии
+  - name: totals
+    description: Число предложений, цен и медианы по городу
+  - name: by_type
+    description: Сравнение типов и их долей в городском предложении
+  - name: by_ward
+    description: Сравнение типов внутри каждого района
+  - name: points
+    description: Индивидуальные наблюдения с известной ценой

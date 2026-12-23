@@ -1,17 +1,12 @@
-# dbt-модели
+# От источников к метрикам
 
-Модели этого проекта материализуются во внешние Parquet-файлы SeaweedFS.
+В [sources.yml](sources.yml) объявлены два внешних CSV в raw. Параметр source_ingested_on задаёт логическую дату. Представления normalized и wards приводят типы и очищают справочник. classified собирает коды и причины нарушений.
 
-- Файл из `models/staging/` с тегом `staging` записывается как `s3://staging/<model>.parquet`.
-- Файл из `models/marts/` с тегом `mart` записывается как `s3://mart/<model>.parquet`.
-- Источники raw объявляются в YAML с `external_location`, указывающим на объект или шаблон объектов SeaweedFS.
+[Макрос путей](../macros/external_location.sql) выделяет dbt собственный префикс, чтобы при сверке не затереть результаты ноутбуков.
 
-Пример staging-модели:
+| Слой | Префикс S3 | Файлы Parquet |
+|---|---|---|
+| staging | `s3://staging/inside-airbnb-albany/dbt/source_ingested_on=2026-12-17/` | staging, quarantine |
+| mart | `s3://mart/inside-airbnb-albany/dbt/source_ingested_on=2026-12-17/` | offers, totals, by_type, by_ward, points |
 
-```sql
-select *
-from {{ source('raw', 'source_file') }}
-```
-
-Путь и формат задаются общими настройками [dbt_project.yml](../dbt_project.yml) и макросом
-[`external_location`](../macros/external_location.sql). Не добавляйте в модель materialization `table`.
+Пять встроенных тестов в schema.yml проверяют идентификаторы и названия районов. Три [SQL-теста](../tests) проверяют баланс, допустимость значений и согласование группировок.
